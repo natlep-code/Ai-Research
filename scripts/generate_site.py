@@ -524,7 +524,7 @@ function buildNodes(items) {
         e.stopPropagation();
         wrap.classList.toggle('open');
         setActiveByPath(item.path);
-        renderFolder(item.path);
+        renderFolder(item.path, { expandSelf: false });
       };
       const kids = document.createElement('div');
       kids.className = 'children';
@@ -559,12 +559,21 @@ function setActiveByPath(path) {
   });
 }
 
-function expandToPath(path) {
+/**
+ * Expand the tree down to `path`.
+ * @param {string} path
+ * @param {boolean} includeSelf - if false, the last segment (the target folder
+ *        itself) is NOT force-opened. Used when the user manually toggles a
+ *        folder in the sidebar so their collapse action isn't overridden.
+ */
+function expandToPath(path, includeSelf) {
   if (!path) return;
   const parts = path.split('/');
   let acc = '';
-  parts.forEach(p => {
+  parts.forEach((p, i) => {
     acc = acc ? acc + '/' + p : p;
+    const isSelf = (i === parts.length - 1);
+    if (!includeSelf && isSelf) return;
     document.querySelectorAll('.folder').forEach(f => {
       const head = f.querySelector(':scope > .node');
       if (head && head.dataset.path === acc) f.classList.add('open');
@@ -607,7 +616,10 @@ function fileUrl(path) {
   return 'files/' + path.split('/').map(encodeURIComponent).join('/');
 }
 
-function renderFolder(path) {
+function renderFolder(path, opts) {
+  opts = opts || {};
+  const expandSelf = opts.expandSelf !== false;
+
   currentPath = path;
   const dir = findDir(tree, path);
   const kids = dir && dir.children ? dir.children : [];
@@ -653,7 +665,7 @@ function renderFolder(path) {
 
   attachNavHandlers(main);
   setActiveByPath(path);
-  expandToPath(path);
+  expandToPath(path, expandSelf);
 }
 
 function attachNavHandlers(root) {
@@ -691,7 +703,7 @@ async function viewFile(path) {
 
   attachNavHandlers(main);
   setActiveByPath(parentPath);
-  expandToPath(parentPath);
+  expandToPath(parentPath, true);
 
   document.getElementById('btn-back').onclick = e => {
     e.preventDefault();
