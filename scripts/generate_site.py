@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Génère un explorateur de fichiers statique pour GitHub Pages."""
+"""Generate a static file browser for GitHub Pages."""
 
 import json
 import shutil
@@ -71,20 +71,33 @@ def main():
     tree = build_tree(ROOT)
     (OUT / 'tree.json').write_text(json.dumps(tree, ensure_ascii=False), encoding='utf-8')
     (OUT / 'index.html').write_text(INDEX_HTML, encoding='utf-8')
-    print("Site généré dans ./site")
+    print("Site generated in ./site")
 
 
 INDEX_HTML = r"""<!DOCTYPE html>
-<html lang="fr">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Explorateur de fichiers</title>
+<title>File Browser</title>
+<script>
+  // Apply theme before first paint to avoid flicker
+  (function () {
+    try {
+      var stored = localStorage.getItem('theme');
+      var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      var theme = stored || (prefersDark ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', theme);
+    } catch (e) {}
+  })();
+</script>
 <style>
-  :root {
+  :root,
+  [data-theme="light"] {
     --bg: #ffffff;
     --bg-sidebar: #f6f8fa;
     --bg-code: #f6f8fa;
+    --bg-elevated: #ffffff;
     --border: #d8dee4;
     --border-subtle: #eaeef2;
     --text: #1f2328;
@@ -95,13 +108,37 @@ INDEX_HTML = r"""<!DOCTYPE html>
     --accent-bg: #ddf4ff;
     --row-hover: #f6f8fa;
     --folder: #54aeff;
-    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
-    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+    --hover-bg: rgba(175, 184, 193, 0.2);
+    --scrollbar-thumb: rgba(175, 184, 193, 0.5);
+    --scrollbar-thumb-hover: rgba(140, 149, 159, 0.7);
+    --shadow: 0 1px 3px rgba(31, 35, 40, 0.06);
   }
+
+  [data-theme="dark"] {
+    --bg: #0d1117;
+    --bg-sidebar: #010409;
+    --bg-code: #161b22;
+    --bg-elevated: #161b22;
+    --border: #30363d;
+    --border-subtle: #21262d;
+    --text: #e6edf3;
+    --text-muted: #8b949e;
+    --text-subtle: #6e7681;
+    --accent: #58a6ff;
+    --accent-hover: #79c0ff;
+    --accent-bg: rgba(56, 139, 253, 0.15);
+    --row-hover: #161b22;
+    --folder: #58a6ff;
+    --hover-bg: rgba(177, 186, 196, 0.12);
+    --scrollbar-thumb: rgba(110, 118, 129, 0.5);
+    --scrollbar-thumb-hover: rgba(110, 118, 129, 0.8);
+    --shadow: 0 1px 3px rgba(1, 4, 9, 0.5);
+  }
+
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { height: 100%; }
   body {
-    font-family: var(--sans);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
     font-size: 14px;
     color: var(--text);
     background: var(--bg);
@@ -109,6 +146,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
     height: 100vh;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
+    transition: background-color 0.15s ease, color 0.15s ease;
   }
 
   /* ---------- Sidebar ---------- */
@@ -120,16 +158,44 @@ INDEX_HTML = r"""<!DOCTYPE html>
     display: flex;
     flex-direction: column;
     overflow: hidden;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
   }
   .sidebar-header {
-    padding: 16px 16px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 16px;
     border-bottom: 1px solid var(--border-subtle);
     font-size: 12px;
     font-weight: 600;
     color: var(--text-muted);
     text-transform: uppercase;
     letter-spacing: 0.5px;
+    gap: 8px;
   }
+  .sidebar-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .theme-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-elevated);
+    color: var(--text-muted);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.1s, color 0.1s, border-color 0.1s;
+  }
+  .theme-toggle:hover { background: var(--row-hover); color: var(--text); }
+  .theme-toggle svg { width: 15px; height: 15px; }
+  .theme-toggle .icon-sun { display: none; }
+  .theme-toggle .icon-moon { display: block; }
+  [data-theme="dark"] .theme-toggle .icon-sun { display: block; }
+  [data-theme="dark"] .theme-toggle .icon-moon { display: none; }
+
   .tree-scroll {
     flex: 1;
     overflow-y: auto;
@@ -150,7 +216,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
     white-space: nowrap;
     overflow: hidden;
   }
-  .node:hover { background: rgba(175, 184, 193, 0.2); }
+  .node:hover { background: var(--hover-bg); }
   .node.active { background: var(--accent-bg); color: var(--accent); }
   .node .chevron {
     width: 12px;
@@ -224,7 +290,8 @@ INDEX_HTML = r"""<!DOCTYPE html>
     border: 1px solid var(--border);
     border-radius: 8px;
     overflow: hidden;
-    background: var(--bg);
+    background: var(--bg-elevated);
+    box-shadow: var(--shadow);
   }
   .file-row {
     display: flex;
@@ -258,7 +325,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
   .file-row .size {
     font-size: 12px;
     color: var(--text-subtle);
-    font-family: var(--mono);
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
     flex-shrink: 0;
   }
   .file-row.dir .size { display: none; }
@@ -305,20 +372,20 @@ INDEX_HTML = r"""<!DOCTYPE html>
     padding: 5px 12px;
     border-radius: 6px;
     border: 1px solid var(--border);
-    background: var(--bg);
+    background: var(--bg-elevated);
     color: var(--text);
-    font-family: var(--sans);
+    font-family: inherit;
     font-size: 13px;
     font-weight: 500;
     text-decoration: none;
     cursor: pointer;
-    transition: background 0.1s;
+    transition: background 0.1s, border-color 0.1s;
   }
   .btn:hover { background: var(--row-hover); }
   .btn-primary {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: #ffffff;
   }
   .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 
@@ -326,12 +393,14 @@ INDEX_HTML = r"""<!DOCTYPE html>
     border: 1px solid var(--border);
     border-radius: 8px;
     overflow: hidden;
-    background: var(--bg);
+    background: var(--bg-elevated);
+    box-shadow: var(--shadow);
   }
   pre {
     padding: 16px 20px;
     background: var(--bg-code);
-    font-family: var(--mono);
+    color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
     font-size: 13px;
     line-height: 1.6;
     white-space: pre-wrap;
@@ -352,13 +421,13 @@ INDEX_HTML = r"""<!DOCTYPE html>
   ::-webkit-scrollbar { width: 12px; height: 12px; }
   ::-webkit-scrollbar-track { background: transparent; }
   ::-webkit-scrollbar-thumb {
-    background: rgba(175, 184, 193, 0.5);
+    background: var(--scrollbar-thumb);
     border-radius: 6px;
     border: 3px solid transparent;
     background-clip: content-box;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(140, 149, 159, 0.7);
+    background: var(--scrollbar-thumb-hover);
     background-clip: content-box;
     border: 3px solid transparent;
   }
@@ -367,7 +436,18 @@ INDEX_HTML = r"""<!DOCTYPE html>
 <body>
 
 <aside>
-  <div class="sidebar-header">Explorateur de fichiers</div>
+  <div class="sidebar-header">
+    <span class="sidebar-title">File Browser</span>
+    <button class="theme-toggle" id="theme-toggle" aria-label="Toggle theme" title="Toggle theme">
+      <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+      </svg>
+      <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="4"/>
+        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+      </svg>
+    </button>
+  </div>
   <div class="tree-scroll"><div id="tree-content"></div></div>
 </aside>
 
@@ -393,6 +473,20 @@ let currentPath = '';
 const esc = s => String(s).replace(/[&<>"']/g, c =>
   ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 
+/* ---------- Theme toggle ---------- */
+
+(function () {
+  const btn = document.getElementById('theme-toggle');
+  btn.addEventListener('click', () => {
+    const current = document.documentElement.getAttribute('data-theme');
+    const next = current === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('theme', next); } catch (e) {}
+  });
+})();
+
+/* ---------- Load manifest ---------- */
+
 fetch('tree.json')
   .then(r => r.json())
   .then(data => {
@@ -402,7 +496,7 @@ fetch('tree.json')
   })
   .catch(() => {
     document.getElementById('main').innerHTML =
-      '<div class="empty">Impossible de charger le manifeste du dépôt.</div>';
+      '<div class="empty">Failed to load repository manifest.</div>';
   });
 
 /* ---------- Sidebar tree ---------- */
@@ -493,7 +587,7 @@ function findDir(items, path) {
 
 function buildBreadcrumb(path) {
   const parts = path ? path.split('/') : [];
-  let html = '<a href="#" data-nav="">' + ICONS.home + 'Racine</a>';
+  let html = '<a href="#" data-nav="">' + ICONS.home + 'Root</a>';
   let acc = '';
   parts.forEach(p => {
     acc = acc ? acc + '/' + p : p;
@@ -520,21 +614,19 @@ function renderFolder(path) {
 
   const folders = kids.filter(k => k.type === 'dir').length;
   const files   = kids.filter(k => k.type === 'file').length;
-  let subtitle;
-  if (!folders && !files)       subtitle = 'Dossier vide';
-  else if (folders && files)    subtitle = folders + ' dossier' + (folders > 1 ? 's' : '') +
-                                          ' • ' + files + ' fichier' + (files > 1 ? 's' : '');
-  else if (folders)             subtitle = folders + ' dossier' + (folders > 1 ? 's' : '');
-  else                          subtitle = files + ' fichier' + (files > 1 ? 's' : '');
+  const parts = [];
+  if (folders) parts.push(folders + ' folder' + (folders > 1 ? 's' : ''));
+  if (files)   parts.push(files + ' file' + (files > 1 ? 's' : ''));
+  const subtitle = parts.length ? parts.join('  •  ') : 'Empty folder';
 
-  const title = path ? path.split('/').pop() : 'Racine';
+  const title = path ? path.split('/').pop() : 'Root';
 
   let html = '<div class="breadcrumb">' + buildBreadcrumb(path) + '</div>';
   html += '<div class="page-title"><span class="icon">' + ICONS.folder + '</span>' + esc(title) + '</div>';
   html += '<div class="page-subtitle">' + subtitle + '</div>';
 
   if (kids.length === 0) {
-    html += '<div class="empty">Ce dossier ne contient aucun élément.</div>';
+    html += '<div class="empty">This folder is empty.</div>';
   } else {
     html += '<div class="file-list">';
     kids.forEach(it => {
@@ -588,8 +680,8 @@ async function viewFile(path) {
             '<div class="viewer-title"><span class="icon">' + ICONS.file + '</span>' +
               '<span>' + esc(name) + '</span></div>' +
             '<div class="viewer-actions">' +
-              '<a href="#" class="btn" id="btn-back">' + ICONS.back + 'Retour</a>' +
-              '<a href="' + url + '" download class="btn btn-primary">' + ICONS.download + 'Télécharger</a>' +
+              '<a href="#" class="btn" id="btn-back">' + ICONS.back + 'Back</a>' +
+              '<a href="' + url + '" download class="btn btn-primary">' + ICONS.download + 'Download</a>' +
             '</div>' +
           '</div>';
   html += '<div class="content-wrap" id="content"></div>';
@@ -620,8 +712,8 @@ async function viewFile(path) {
   }
 
   if (BINARY_EXT.includes(ext)) {
-    content.innerHTML = '<div class="binary-view">Aperçu non disponible pour ce type de fichier.<br>' +
-      '<a href="' + url + '" download class="btn">' + ICONS.download + 'Télécharger le fichier</a></div>';
+    content.innerHTML = '<div class="binary-view">Preview not available for this file type.<br>' +
+      '<a href="' + url + '" download class="btn">' + ICONS.download + 'Download file</a></div>';
     return;
   }
 
@@ -633,8 +725,8 @@ async function viewFile(path) {
     pre.textContent = text;
     content.appendChild(pre);
   } catch (err) {
-    content.innerHTML = '<div class="binary-view">Impossible d\'afficher le fichier.<br>' +
-      '<a href="' + url + '" download class="btn">' + ICONS.download + 'Télécharger</a></div>';
+    content.innerHTML = '<div class="binary-view">Unable to display this file.<br>' +
+      '<a href="' + url + '" download class="btn">' + ICONS.download + 'Download</a></div>';
   }
 }
 </script>
