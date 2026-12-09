@@ -81,7 +81,6 @@ INDEX_HTML = r"""<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>File Browser</title>
 <script>
-  // Apply theme before first paint to avoid flicker
   (function () {
     try {
       var stored = localStorage.getItem('theme');
@@ -330,6 +329,35 @@ INDEX_HTML = r"""<!DOCTYPE html>
   }
   .file-row.dir .size { display: none; }
 
+  .row-actions {
+    display: flex;
+    gap: 4px;
+    opacity: 0;
+    transition: opacity 0.1s;
+    flex-shrink: 0;
+  }
+  .file-row:hover .row-actions { opacity: 1; }
+  .file-row.dir .row-actions { display: none; }
+  .row-action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 5px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-subtle);
+    cursor: pointer;
+    transition: background 0.1s, color 0.1s, border-color 0.1s;
+  }
+  .row-action-btn:hover {
+    background: var(--bg);
+    border-color: var(--border);
+    color: var(--text);
+  }
+  .row-action-btn.copied { color: var(--accent); border-color: var(--accent); }
+
   .empty {
     text-align: center;
     padding: 48px 24px;
@@ -363,7 +391,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .viewer-actions { display: flex; gap: 8px; flex-shrink: 0; }
+  .viewer-actions { display: flex; gap: 8px; flex-shrink: 0; flex-wrap: wrap; }
 
   .btn {
     display: inline-flex;
@@ -379,9 +407,10 @@ INDEX_HTML = r"""<!DOCTYPE html>
     font-weight: 500;
     text-decoration: none;
     cursor: pointer;
-    transition: background 0.1s, border-color 0.1s;
+    transition: background 0.1s, border-color 0.1s, color 0.1s;
   }
   .btn:hover { background: var(--row-hover); }
+  .btn.copied { color: var(--accent); border-color: var(--accent); }
   .btn-primary {
     background: var(--accent);
     border-color: var(--accent);
@@ -410,6 +439,20 @@ INDEX_HTML = r"""<!DOCTYPE html>
   }
   .image-view { padding: 24px; text-align: center; background: var(--bg-code); }
   .image-view img { max-width: 100%; height: auto; border-radius: 4px; }
+
+  .pdf-view {
+    width: 100%;
+    height: calc(100vh - 220px);
+    min-height: 500px;
+    background: var(--bg-code);
+  }
+  .pdf-view iframe {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    display: block;
+  }
+
   .binary-view {
     padding: 48px 24px;
     text-align: center;
@@ -461,11 +504,15 @@ const ICONS = {
   download: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg>',
   back: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg>',
   home: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"><path d="M2 7 8 2l6 5M3.5 6v6.5a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V6"/></svg>',
+  external: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2h4v4M14 2 8 8M13 10v3.5a.5.5 0 0 1-.5.5h-10a.5.5 0 0 1-.5-.5v-10a.5.5 0 0 1 .5-.5H6"/></svg>',
+  link: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9a3 3 0 0 0 4 0l2-2a3 3 0 0 0-4-4l-1 1"/><path d="M9 7a3 3 0 0 0-4 0L3 9a3 3 0 0 0 4 4l1-1"/></svg>',
+  check: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5 6.5 12 13 4.5"/></svg>',
 };
 
-const BINARY_EXT = ['png','jpg','jpeg','gif','svg','ico','webp','bmp','pdf','zip','tar','gz',
-                    'mp4','mp3','woff','woff2','ttf','eot','otf','exe','bin','iso'];
-const IMAGE_EXT  = ['png','jpg','jpeg','gif','svg','webp','bmp','ico'];
+const BINARY_EXT = ['zip','tar','gz','7z','rar','mp4','webm','mp3','wav','ogg','flac',
+                    'woff','woff2','ttf','eot','otf','exe','dll','bin','iso','dmg','deb','rpm'];
+const IMAGE_EXT  = ['png','jpg','jpeg','gif','svg','webp','bmp','ico','avif'];
+const PDF_EXT    = ['pdf'];
 
 let tree = [];
 let currentPath = '';
@@ -484,6 +531,47 @@ const esc = s => String(s).replace(/[&<>"']/g, c =>
     try { localStorage.setItem('theme', next); } catch (e) {}
   });
 })();
+
+/* ---------- Raw URL helper ---------- */
+
+function fileUrl(path) {
+  return 'files/' + path.split('/').map(encodeURIComponent).join('/');
+}
+
+function absoluteFileUrl(path) {
+  return new URL(fileUrl(path), window.location.href).href;
+}
+
+function copyToClipboard(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    return navigator.clipboard.writeText(text);
+  }
+  // Fallback
+  return new Promise((resolve, reject) => {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      resolve();
+    } catch (e) { reject(e); }
+  });
+}
+
+function flashCopied(el) {
+  if (!el) return;
+  const original = el.innerHTML;
+  el.classList.add('copied');
+  el.innerHTML = ICONS.check;
+  setTimeout(() => {
+    el.classList.remove('copied');
+    el.innerHTML = original;
+  }, 1200);
+}
 
 /* ---------- Load manifest ---------- */
 
@@ -559,13 +647,6 @@ function setActiveByPath(path) {
   });
 }
 
-/**
- * Expand the tree down to `path`.
- * @param {string} path
- * @param {boolean} includeSelf - if false, the last segment (the target folder
- *        itself) is NOT force-opened. Used when the user manually toggles a
- *        folder in the sidebar so their collapse action isn't overridden.
- */
 function expandToPath(path, includeSelf) {
   if (!path) return;
   const parts = path.split('/');
@@ -612,10 +693,6 @@ function formatSize(b) {
   return (b / 1024 / 1024 / 1024).toFixed(2) + ' GB';
 }
 
-function fileUrl(path) {
-  return 'files/' + path.split('/').map(encodeURIComponent).join('/');
-}
-
 function renderFolder(path, opts) {
   opts = opts || {};
   const expandSelf = opts.expandSelf !== false;
@@ -653,6 +730,11 @@ function renderFolder(path, opts) {
                   '<span class="icon">' + ICONS.file + '</span>' +
                   '<span class="name">' + esc(it.name) + '</span>' +
                   '<span class="size">' + formatSize(it.size) + '</span>' +
+                  '<span class="row-actions">' +
+                    '<button type="button" class="row-action-btn copy-link" ' +
+                      'data-raw="' + esc(absoluteFileUrl(it.path)) + '" ' +
+                      'title="Copy raw link">' + ICONS.link + '</button>' +
+                  '</span>' +
                 '</a>';
       }
     });
@@ -675,6 +757,13 @@ function attachNavHandlers(root) {
   root.querySelectorAll('[data-view]').forEach(el => {
     el.onclick = e => { e.preventDefault(); viewFile(el.dataset.view); };
   });
+  root.querySelectorAll('.copy-link').forEach(el => {
+    el.onclick = e => {
+      e.preventDefault();
+      e.stopPropagation();
+      copyToClipboard(el.dataset.raw).then(() => flashCopied(el)).catch(() => {});
+    };
+  });
 }
 
 /* ---------- File viewer ---------- */
@@ -686,6 +775,7 @@ async function viewFile(path) {
   const parentPath = parts.join('/');
   const ext = (name.split('.').pop() || '').toLowerCase();
   const url = fileUrl(path);
+  const rawUrl = absoluteFileUrl(path);
 
   let html = '<div class="breadcrumb">' + buildBreadcrumb(parentPath) + '</div>';
   html += '<div class="viewer-header">' +
@@ -693,7 +783,12 @@ async function viewFile(path) {
               '<span>' + esc(name) + '</span></div>' +
             '<div class="viewer-actions">' +
               '<a href="#" class="btn" id="btn-back">' + ICONS.back + 'Back</a>' +
-              '<a href="' + url + '" download class="btn btn-primary">' + ICONS.download + 'Download</a>' +
+              '<button type="button" class="btn" id="btn-copy" data-raw="' + esc(rawUrl) + '">' +
+                ICONS.link + 'Copy link</button>' +
+              '<a href="' + url + '" target="_blank" rel="noopener" class="btn">' +
+                ICONS.external + 'Raw</a>' +
+              '<a href="' + url + '" download class="btn btn-primary">' +
+                ICONS.download + 'Download</a>' +
             '</div>' +
           '</div>';
   html += '<div class="content-wrap" id="content"></div>';
@@ -710,6 +805,20 @@ async function viewFile(path) {
     renderFolder(parentPath);
   };
 
+  const copyBtn = document.getElementById('btn-copy');
+  copyBtn.onclick = e => {
+    e.preventDefault();
+    copyToClipboard(rawUrl).then(() => {
+      copyBtn.classList.add('copied');
+      const original = copyBtn.innerHTML;
+      copyBtn.innerHTML = ICONS.check + 'Copied';
+      setTimeout(() => {
+        copyBtn.classList.remove('copied');
+        copyBtn.innerHTML = original;
+      }, 1400);
+    }).catch(() => {});
+  };
+
   const content = document.getElementById('content');
 
   if (IMAGE_EXT.includes(ext)) {
@@ -723,8 +832,20 @@ async function viewFile(path) {
     return;
   }
 
+  if (PDF_EXT.includes(ext)) {
+    const wrap = document.createElement('div');
+    wrap.className = 'pdf-view';
+    const iframe = document.createElement('iframe');
+    iframe.src = url;
+    iframe.title = name;
+    wrap.appendChild(iframe);
+    content.appendChild(wrap);
+    return;
+  }
+
   if (BINARY_EXT.includes(ext)) {
     content.innerHTML = '<div class="binary-view">Preview not available for this file type.<br>' +
+      '<a href="' + url + '" target="_blank" rel="noopener" class="btn">' + ICONS.external + 'Open raw</a> ' +
       '<a href="' + url + '" download class="btn">' + ICONS.download + 'Download file</a></div>';
     return;
   }
@@ -738,6 +859,7 @@ async function viewFile(path) {
     content.appendChild(pre);
   } catch (err) {
     content.innerHTML = '<div class="binary-view">Unable to display this file.<br>' +
+      '<a href="' + url + '" target="_blank" rel="noopener" class="btn">' + ICONS.external + 'Open raw</a> ' +
       '<a href="' + url + '" download class="btn">' + ICONS.download + 'Download</a></div>';
   }
 }
