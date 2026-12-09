@@ -546,7 +546,6 @@ function copyToClipboard(text) {
   if (navigator.clipboard && navigator.clipboard.writeText) {
     return navigator.clipboard.writeText(text);
   }
-  // Fallback
   return new Promise((resolve, reject) => {
     try {
       const ta = document.createElement('textarea');
@@ -706,7 +705,7 @@ function renderFolder(path, opts) {
   const parts = [];
   if (folders) parts.push(folders + ' folder' + (folders > 1 ? 's' : ''));
   if (files)   parts.push(files + ' file' + (files > 1 ? 's' : ''));
-  const subtitle = parts.length ? parts.join('  •  ') : 'Empty folder';
+  const subtitle = parts.length ? parts.join('  \u2022  ') : 'Empty folder';
 
   const title = path ? path.split('/').pop() : 'Root';
 
